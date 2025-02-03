@@ -40,7 +40,7 @@ pub fn run(config: Config) -> Result<(), String> {
 fn compress(filename: String) -> Result<(), Box<dyn Error>> {
     let contents = fs::read_to_string(&filename)?;
 
-    if contents.len() == 0 {
+    if contents.is_empty() {
         let error_message = format!("File must not be empty");
         return Err(Box::new(InputError(error_message)));
     }
@@ -107,7 +107,10 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
     match filename_extension {
         Some(ext) => {
             if ext != "huff" {
-                let error_message = format!("File must have the correct extension.\n\tExpected:\t\"huff\"\n\tFound:\t\t{:?}\n", ext);
+                let error_message = format!(
+                    "Invalid file extension.\nExpected: \"huff\"\nFound: \"{}\"\n",
+                    ext.to_str().unwrap_or("none"),
+                );
                 return Err(Box::new(InputError(error_message)));
             }
         }
