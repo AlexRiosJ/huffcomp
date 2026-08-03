@@ -63,14 +63,15 @@ impl HuffmanTree {
     }
 }
 
-pub fn fill_code_table(code_table: &mut HashMap<u32, String>, tree: &HuffmanTree) {
-    fill_code_table_recursive(code_table, &tree.get_root(), String::from("")).unwrap();
+pub fn fill_code_table(code_table: &mut HashMap<u32, (u64, u8)>, tree: &HuffmanTree) {
+    fill_code_table_recursive(code_table, &tree.get_root(), 0, 0).unwrap();
 }
 
 fn fill_code_table_recursive<'a>(
-    code_table: &'a mut HashMap<u32, String>,
+    code_table: &'a mut HashMap<u32, (u64, u8)>,
     node: &Node,
-    mask: String,
+    bits: u64,
+    len: u8,
 ) -> Result<(), &'static str> {
     if let None = &node.left {
         let character: u32;
@@ -79,14 +80,18 @@ fn fill_code_table_recursive<'a>(
         } else {
             return Err("Something went wrong with the table creation");
         }
-        code_table.insert(character, mask);
+        code_table.insert(character, (bits, len));
         return Ok(());
+    }
+
+    if len >= 64 {
+        return Err("Huffman code length exceeds 64 bits");
     }
 
     Ok(
         if let (Some(left), Some(right)) = (&node.left, &node.right) {
-            fill_code_table_recursive(code_table, &*left, format!("{}0", mask))?;
-            fill_code_table_recursive(code_table, &*right, format!("{}1", mask))?;
+            fill_code_table_recursive(code_table, &*left, bits << 1, len + 1)?;
+            fill_code_table_recursive(code_table, &*right, (bits << 1) | 1, len + 1)?;
         },
     )
 }

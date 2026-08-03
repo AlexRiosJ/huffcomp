@@ -14,6 +14,52 @@ use config::Config;
 mod errors;
 use errors::InputError;
 
+/// Packs a stream of bits into bytes using a small accumulator, MSB-first
+/// within each byte. The final partial byte is right-padded with zero bits,
+/// matching the format expected by `decompress`.
+struct BitWriter {
+    bytes: Vec<u8>,
+    current: u8,
+    nbits: u8,
+    total_bits: usize,
+}
+
+impl BitWriter {
+    fn new() -> BitWriter {
+        BitWriter {
+            bytes: Vec::new(),
+            current: 0,
+            nbits: 0,
+            total_bits: 0,
+        }
+    }
+
+    fn write_bit(&mut self, bit: u8) {
+        self.current = (self.current << 1) | (bit & 1);
+        self.nbits += 1;
+        self.total_bits += 1;
+        if self.nbits == 8 {
+            self.bytes.push(self.current);
+            self.current = 0;
+            self.nbits = 0;
+        }
+    }
+
+    fn write_code(&mut self, bits: u64, len: u8) {
+        for i in (0..len).rev() {
+            self.write_bit(((bits >> i) & 1) as u8);
+        }
+    }
+
+    fn finish(mut self) -> (Vec<u8>, usize) {
+        if self.nbits > 0 {
+            self.current <<= 8 - self.nbits;
+            self.bytes.push(self.current);
+        }
+        (self.bytes, self.total_bits)
+    }
+}
+
 pub fn run(config: Config) -> Result<(), String> {
     match &config.flag[..] {
         "-c" | "--compress" => {
@@ -67,32 +113,20 @@ fn compress(filename: String) -> Result<(), Box<dyn Error>> {
     output_file.write_all(&tree_bytes)?;
 
     // Create and fill the code table map.
-    let mut code_table: HashMap<u32, String> = HashMap::new();
+    let mut code_table: HashMap<u32, (u64, u8)> = HashMap::new();
     huffman_tree::fill_code_table(&mut code_table, &tree);
 
-    // Generate the encoded string.
-    let mut encoded_string = String::from("");
+    // Pack the encoded bits directly into bytes without an intermediate
+    // '0'/'1' String, keeping only a small bit accumulator in memory.
+    let mut writer = BitWriter::new();
     for c in contents.chars() {
-        encoded_string.push_str(code_table.get(&(c as u32)).unwrap());
+        let (bits, len) = *code_table.get(&(c as u32)).unwrap();
+        writer.write_code(bits, len);
     }
+    let (encoded_bytes, total_bits) = writer.finish();
 
-    // Write encoded string bits length.
-    output_file.write(&encoded_string.len().to_be_bytes())?;
-
-    while encoded_string.len() % 8 != 0 {
-        encoded_string.push_str("0");
-    }
-
-    let mut encoded_bytes: Vec<u8> = "".bytes().collect();
-    for _ in 0..encoded_string.len() / 8 {
-        encoded_bytes.push(0);
-    }
-
-    // Save all the bits into a bytes vector and write to output file.
-    for (index, c) in encoded_string.char_indices() {
-        encoded_bytes[index / 8] <<= 1;
-        encoded_bytes[index / 8] += c as u8 - '0' as u8;
-    }
+    // Write encoded bits length, then the packed bytes.
+    output_file.write(&total_bits.to_be_bytes())?;
     output_file.write(&encoded_bytes)?;
 
     println!("Compression finished!");
@@ -202,4 +236,80 @@ fn print_version_message() {
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
     const NAME: &'static str = env!("CARGO_PKG_NAME");
     println!("{} {}", NAME, VERSION);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use huffman_tree::HuffmanTree;
+
+    #[test]
+    fn bitwriter_packs_msb_first_and_pads() {
+        let mut w = BitWriter::new();
+        w.write_code(0b101, 3);
+        w.write_code(0b11, 2);
+        let (bytes, total_bits) = w.finish();
+
+        // 5 bits written: 1 0 1 1 1 -> padded to 1011_1000 = 0xB8
+        assert_eq!(total_bits, 5);
+        assert_eq!(bytes, vec![0b1011_1000]);
+    }
+
+    #[test]
+    fn bitwriter_full_byte_has_no_padding() {
+        let mut w = BitWriter::new();
+        w.write_code(0b1010_0110, 8);
+        let (bytes, total_bits) = w.finish();
+
+        assert_eq!(total_bits, 8);
+        assert_eq!(bytes, vec![0b1010_0110]);
+    }
+
+    #[test]
+    fn bitwriter_spans_multiple_bytes() {
+        let mut w = BitWriter::new();
+        // 12 bits -> 2 bytes, last one right-padded.
+        w.write_code(0b1111_0000_1010, 12);
+        let (bytes, total_bits) = w.finish();
+
+        assert_eq!(total_bits, 12);
+        assert_eq!(bytes, vec![0b1111_0000, 0b1010_0000]);
+    }
+
+    fn is_prefix(a: (u64, u8), b: (u64, u8)) -> bool {
+        // Is code `a` a prefix of code `b`?
+        let (abits, alen) = a;
+        let (bbits, blen) = b;
+        alen <= blen && (bbits >> (blen - alen)) == abits
+    }
+
+    #[test]
+    fn code_table_is_prefix_free_with_positive_lengths() {
+        let mut freq_map: HashMap<u32, u32> = HashMap::new();
+        let symbols: [(char, u32); 4] = [('a', 5), ('b', 2), ('c', 1), ('d', 1)];
+        for &(ch, freq) in symbols.iter() {
+            freq_map.insert(ch as u32, freq);
+        }
+        let tree = HuffmanTree::new(&freq_map);
+
+        let mut code_table: HashMap<u32, (u64, u8)> = HashMap::new();
+        huffman_tree::fill_code_table(&mut code_table, &tree);
+
+        assert_eq!(code_table.len(), 4);
+        for (_, &(_, len)) in code_table.iter() {
+            assert!(len > 0, "multi-symbol codes must be non-empty");
+        }
+
+        let codes: Vec<(u64, u8)> = code_table.values().cloned().collect();
+        for i in 0..codes.len() {
+            for j in 0..codes.len() {
+                if i != j {
+                    assert!(
+                        !is_prefix(codes[i], codes[j]),
+                        "codes must be prefix-free"
+                    );
+                }
+            }
+        }
+    }
 }
