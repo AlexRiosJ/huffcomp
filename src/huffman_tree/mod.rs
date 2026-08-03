@@ -34,9 +34,24 @@ impl HuffmanTree {
             queue.push(joint_node);
         }
 
-        HuffmanTree {
-            root: queue.pop().unwrap(),
-        }
+        let root = queue.pop().unwrap();
+
+        // Degenerate case: the input has a single distinct symbol, so the merge
+        // loop above never ran and `root` is a bare `Character` leaf. A leaf root
+        // would be assigned a zero-length code, which drops all data on
+        // compression and yields an empty file on decompression. Wrap the lone
+        // symbol in a `Joint` root with duplicated children so it gets a 1-bit
+        // code and the generic compress/decompress traversal round-trips.
+        let root = if let Character(_) = root.value {
+            let mut joint = Node::new(Joint, root.frequency);
+            joint.left = Some(Box::new(root.clone()));
+            joint.right = Some(Box::new(root));
+            joint
+        } else {
+            root
+        };
+
+        HuffmanTree { root }
     }
 
     pub fn _print(&self) {
@@ -191,5 +206,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn single_symbol_tree_has_joint_root_with_two_children() {
+        let mut freq_map: HashMap<u32, u32> = HashMap::new();
+        freq_map.insert('a' as u32, 4);
+
+        let tree = HuffmanTree::new(&freq_map);
+        let root = tree.get_root();
+
+        assert_eq!(root.value, Joint);
+        assert!(root.left.is_some());
+        assert!(root.right.is_some());
+    }
+
+    #[test]
+    fn single_symbol_gets_positive_length_code() {
+        let mut freq_map: HashMap<u32, u32> = HashMap::new();
+        freq_map.insert('z' as u32, 7);
+
+        let tree = HuffmanTree::new(&freq_map);
+        let mut code_table: HashMap<u32, (u64, u8)> = HashMap::new();
+        fill_code_table(&mut code_table, &tree);
+
+        assert_eq!(code_table.len(), 1);
+        let (_, len) = code_table[&('z' as u32)];
+        assert!(len >= 1, "single symbol must have a non-empty code");
+    }
+
+    #[test]
+    fn single_symbol_tree_decodes_back_to_the_symbol() {
+        let mut freq_map: HashMap<u32, u32> = HashMap::new();
+        freq_map.insert('a' as u32, 4);
+        let tree = HuffmanTree::new(&freq_map);
+
+        let mut code_table: HashMap<u32, (u64, u8)> = HashMap::new();
+        fill_code_table(&mut code_table, &tree);
+        let (bits, len) = code_table[&('a' as u32)];
+
+        // Walk the tree following the symbol's code and confirm we land on it.
+        let mut node = tree.get_root();
+        for i in (0..len).rev() {
+            let bit = (bits >> i) & 1;
+            let (left, right) = (node.left.as_ref().unwrap(), node.right.as_ref().unwrap());
+            node = if bit == 1 { right } else { left };
+        }
+        assert!(node.left.is_none());
+        assert_eq!(node.value, Character('a' as u32));
     }
 }

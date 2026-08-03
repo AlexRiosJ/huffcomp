@@ -50,18 +50,16 @@ fn larger_document_round_trips() {
     assert_round_trips(&large);
 }
 
-// --- Known bug #2: single distinct character decompresses to empty output ---
-// These assert the *correct* expected behavior and are ignored until #2 is fixed.
+// Single distinct character was bug #2 (files decompressed to empty output);
+// fixed on master by giving the lone symbol a 1-bit code. These now round-trip.
 // See: https://github.com/AlexRiosJ/huffcomp/issues/2
 
 #[test]
-#[ignore = "known bug #2: single-distinct-character files decompress to empty output"]
 fn single_character_round_trips() {
     assert_round_trips("a");
 }
 
 #[test]
-#[ignore = "known bug #2: single-distinct-character files decompress to empty output"]
 fn repeated_single_character_round_trips() {
     assert_round_trips("aaaa");
 }
