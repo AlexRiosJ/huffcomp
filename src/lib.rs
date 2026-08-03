@@ -1,10 +1,10 @@
+use std::char;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
-use std::{char, usize};
 
 mod huffman_tree;
 use huffman_tree::node::NodeType::Character;
@@ -74,11 +74,17 @@ pub fn run(config: Config) -> Result<(), String> {
             }
             Ok(())
         }
-        "-V" | "--version" => Ok(print_version_message()),
-        "-h" | "--help" | "" => Ok(print_help_message()),
+        "-V" | "--version" => {
+            print_version_message();
+            Ok(())
+        }
+        "-h" | "--help" | "" => {
+            print_help_message();
+            Ok(())
+        }
         _ => {
             let error_message = format!("\n\tFound argument '{}' which wasn't expected\n\nSee 'huffcomp --help' for more information.\n", config.flag);
-            return Err(error_message);
+            Err(error_message)
         }
     }
 }
@@ -95,7 +101,7 @@ pub fn compress_bytes(contents: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     }
 
     // Generate characters' frequency map with contents.
-    let freq_map = huffman_tree::char_freq(&contents.to_string());
+    let freq_map = huffman_tree::char_freq(contents);
 
     // Create tree with characters' frequency map.
     let tree = HuffmanTree::new(&freq_map);
@@ -162,8 +168,8 @@ pub fn decompress_bytes(encoded: &[u8]) -> Result<String, Box<dyn Error>> {
             let bit = (mask & byte) >> (7 - i);
 
             if let (Some(left), Some(right)) = (&node.left, &node.right) {
-                node = if bit == 1 { &*right } else { &*left };
-                if let None = node.left {
+                node = if bit == 1 { right } else { left };
+                if node.left.is_none() {
                     if let Character(character) = node.value {
                         let chars = char::from_u32(character).unwrap();
                         output_string.push(chars);
@@ -188,7 +194,7 @@ fn compress(filename: String) -> Result<(), Box<dyn Error>> {
     let payload = compress_bytes(&contents)?;
 
     // Create output file.
-    let output_filename = format!("{}.huff", &filename);
+    let output_filename = format!("{}.huff", filename);
     let mut output_file = File::create(&output_filename)?;
 
     println!("Compressing '{}'. . .", filename);
@@ -222,7 +228,7 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
 
     let encoded = fs::read(&filename)?;
 
-    if encoded.len() == 0 {
+    if encoded.is_empty() {
         let error_message = String::from("File must not be empty");
         return Err(Box::new(InputError(error_message)));
     }
@@ -231,9 +237,9 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
 
     let output_string = decompress_bytes(&encoded)?;
 
-    let output_filename = format!("{}d.txt", &filename);
+    let output_filename = format!("{}d.txt", filename);
     let mut output_file = File::create(&output_filename)?;
-    output_file.write(output_string.as_bytes())?;
+    output_file.write_all(output_string.as_bytes())?;
 
     println!("Decompression finished!");
     println!("Output file: {}", output_filename);
@@ -242,7 +248,7 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
 }
 
 fn print_help_message() {
-    const DESCRIPTION: &'static str = env!("CARGO_PKG_DESCRIPTION");
+    const DESCRIPTION: &str = env!("CARGO_PKG_DESCRIPTION");
     println!("{}", DESCRIPTION);
     println!();
     println!("USAGE:");
@@ -256,8 +262,8 @@ fn print_help_message() {
 }
 
 fn print_version_message() {
-    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
-    const NAME: &'static str = env!("CARGO_PKG_NAME");
+    const VERSION: &str = env!("CARGO_PKG_VERSION");
+    const NAME: &str = env!("CARGO_PKG_NAME");
     println!("{} {}", NAME, VERSION);
 }
 
@@ -319,7 +325,7 @@ mod tests {
         huffman_tree::fill_code_table(&mut code_table, &tree);
 
         assert_eq!(code_table.len(), 4);
-        for (_, &(_, len)) in code_table.iter() {
+        for &(_, len) in code_table.values() {
             assert!(len > 0, "multi-symbol codes must be non-empty");
         }
 
@@ -327,10 +333,7 @@ mod tests {
         for i in 0..codes.len() {
             for j in 0..codes.len() {
                 if i != j {
-                    assert!(
-                        !is_prefix(codes[i], codes[j]),
-                        "codes must be prefix-free"
-                    );
+                    assert!(!is_prefix(codes[i], codes[j]), "codes must be prefix-free");
                 }
             }
         }

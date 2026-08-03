@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
+use std::char;
 use std::cmp::Ordering;
 use std::fmt;
-use std::{char, usize};
 
 use NodeType::{Character, Joint};
 

@@ -15,7 +15,7 @@ impl HuffmanTree {
         let mut queue = BinaryHeap::new();
 
         for (ch, freq) in freq_map {
-            let new_node = Node::new(Character(*ch as u32), *freq);
+            let new_node = Node::new(Character(*ch), *freq);
             queue.push(new_node);
         }
 
@@ -56,11 +56,11 @@ impl HuffmanTree {
 
     pub fn _print(&self) {
         println!("-------------Printing Tree--------------");
-        self._print_recursive(&self.root, 0);
+        Self::_print_recursive(&self.root, 0);
         println!("----------------------------------------");
     }
 
-    fn _print_recursive(&self, node: &Node, spaces: u32) {
+    fn _print_recursive(node: &Node, spaces: u32) {
         let mut temp = String::from("");
         for _ in 0..spaces {
             temp.push_str("|  ");
@@ -68,8 +68,8 @@ impl HuffmanTree {
         println!("{}{}", temp, node);
 
         if let (Some(left), Some(right)) = (&node.left, &node.right) {
-            self._print_recursive(&*left, spaces + 1);
-            self._print_recursive(&*right, spaces + 1);
+            Self::_print_recursive(left, spaces + 1);
+            Self::_print_recursive(right, spaces + 1);
         }
     }
 
@@ -79,16 +79,16 @@ impl HuffmanTree {
 }
 
 pub fn fill_code_table(code_table: &mut HashMap<u32, (u64, u8)>, tree: &HuffmanTree) {
-    fill_code_table_recursive(code_table, &tree.get_root(), 0, 0).unwrap();
+    fill_code_table_recursive(code_table, tree.get_root(), 0, 0).unwrap();
 }
 
-fn fill_code_table_recursive<'a>(
-    code_table: &'a mut HashMap<u32, (u64, u8)>,
+fn fill_code_table_recursive(
+    code_table: &mut HashMap<u32, (u64, u8)>,
     node: &Node,
     bits: u64,
     len: u8,
 ) -> Result<(), &'static str> {
-    if let None = &node.left {
+    if node.left.is_none() {
         let character: u32;
         if let Character(c) = &node.value {
             character = *c;
@@ -103,15 +103,14 @@ fn fill_code_table_recursive<'a>(
         return Err("Huffman code length exceeds 64 bits");
     }
 
-    Ok(
-        if let (Some(left), Some(right)) = (&node.left, &node.right) {
-            fill_code_table_recursive(code_table, &*left, bits << 1, len + 1)?;
-            fill_code_table_recursive(code_table, &*right, (bits << 1) | 1, len + 1)?;
-        },
-    )
+    if let (Some(left), Some(right)) = (&node.left, &node.right) {
+        fill_code_table_recursive(code_table, left, bits << 1, len + 1)?;
+        fill_code_table_recursive(code_table, right, (bits << 1) | 1, len + 1)?;
+    }
+    Ok(())
 }
 
-pub fn char_freq(contents: &String) -> HashMap<u32, u32> {
+pub fn char_freq(contents: &str) -> HashMap<u32, u32> {
     let mut freq_map: HashMap<u32, u32> = HashMap::new();
 
     for c in contents.chars() {
@@ -194,7 +193,7 @@ mod tests {
         fill_code_table(&mut code_table, &tree);
 
         assert_eq!(code_table.len(), 5);
-        for (_, &(_, len)) in code_table.iter() {
+        for &(_, len) in code_table.values() {
             assert!(len > 0, "multi-symbol codes must be non-empty");
         }
 

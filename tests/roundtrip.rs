@@ -9,7 +9,10 @@ use huffcomp::{compress_bytes, decompress_bytes};
 fn assert_round_trips(input: &str) {
     let encoded = compress_bytes(input).expect("compression should succeed");
     let decoded = decompress_bytes(&encoded).expect("decompression should succeed");
-    assert_eq!(decoded, input, "round-trip must reproduce the original input");
+    assert_eq!(
+        decoded, input,
+        "round-trip must reproduce the original input"
+    );
 }
 
 #[test]
