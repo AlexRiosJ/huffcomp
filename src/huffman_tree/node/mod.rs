@@ -5,7 +5,7 @@ use std::{char, usize};
 
 use NodeType::{Character, Joint};
 
-#[derive(Eq, Serialize, Deserialize)]
+#[derive(Clone, Eq, Serialize, Deserialize)]
 pub struct Node {
     pub value: NodeType,
     pub frequency: u32,
@@ -59,7 +59,7 @@ impl PartialEq for Node {
     }
 }
 
-#[derive(Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
 pub enum NodeType {
     Character(u32),
     Joint,
