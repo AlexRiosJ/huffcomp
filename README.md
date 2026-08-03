@@ -25,6 +25,19 @@ $ cargo build --release
 
 It is possible for huffcomp to compress any kind of files that have UTF-8 valid encoding. (e.g. *.txt, *.c, *.rs, *.java, *.js)
 
+```
+$ huffcomp [OPTION] [FILENAME]
+```
+
+### Options
+
+| Option | Long form      | Description                        |
+| ------ | -------------- | ---------------------------------- |
+| `-c`   | `--compress`   | Compress the given text file       |
+| `-d`   | `--decompress` | Decompress a valid `.huff` file    |
+| `-V`   | `--version`    | Print version info and exit        |
+| `-h`   | `--help`       | Print help information and exit    |
+
 To compress the file:
 
 ```
@@ -40,6 +53,8 @@ To decompress the file:
 ```
 $ huffcomp -d <huffcomp_file>
 ```
+
+The decompressed file recovers the original name by stripping the `.huff` extension (e.g. `report.txt.huff` → `report.txt`). If a file with that name already exists, a numbered suffix is appended (e.g. `report (1).txt`) so existing files are never overwritten.
 
 ### Contribute
 
