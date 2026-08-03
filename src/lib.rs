@@ -1,10 +1,10 @@
+use std::char;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
-use std::{char, usize};
 
 mod huffman_tree;
 use huffman_tree::node::NodeType::Character;
@@ -74,11 +74,17 @@ pub fn run(config: Config) -> Result<(), String> {
             }
             Ok(())
         }
-        "-V" | "--version" => Ok(print_version_message()),
-        "-h" | "--help" | "" => Ok(print_help_message()),
+        "-V" | "--version" => {
+            print_version_message();
+            Ok(())
+        }
+        "-h" | "--help" | "" => {
+            print_help_message();
+            Ok(())
+        }
         _ => {
             let error_message = format!("\n\tFound argument '{}' which wasn't expected\n\nSee 'huffcomp --help' for more information.\n", config.flag);
-            return Err(error_message);
+            Err(error_message)
         }
     }
 }
@@ -87,7 +93,7 @@ fn compress(filename: String) -> Result<(), Box<dyn Error>> {
     let contents = fs::read_to_string(&filename)?;
 
     if contents.is_empty() {
-        let error_message = format!("File must not be empty");
+        let error_message = String::from("File must not be empty");
         return Err(Box::new(InputError(error_message)));
     }
 
@@ -126,8 +132,8 @@ fn compress(filename: String) -> Result<(), Box<dyn Error>> {
     let (encoded_bytes, total_bits) = writer.finish();
 
     // Write encoded bits length, then the packed bytes.
-    output_file.write(&total_bits.to_be_bytes())?;
-    output_file.write(&encoded_bytes)?;
+    output_file.write_all(&total_bits.to_be_bytes())?;
+    output_file.write_all(&encoded_bytes)?;
 
     println!("Compression finished!");
     println!("Output file: {}", output_filename);
@@ -156,16 +162,14 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
 
     let encoded = fs::read(&filename)?;
 
-    if encoded.len() == 0 {
-        let error_message = format!("File must not be empty");
+    if encoded.is_empty() {
+        let error_message = String::from("File must not be empty");
         return Err(Box::new(InputError(error_message)));
     }
 
     let mut tree_size: [u8; 8] = [0; 8];
 
-    for i in 0..8 {
-        tree_size[i] = encoded[i];
-    }
+    tree_size.copy_from_slice(&encoded[..8]);
 
     let tree_size_value = usize::from_be_bytes(tree_size);
     let tree_encoded = &encoded[8..(tree_size_value + 8)];
@@ -193,8 +197,8 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
             let bit = (mask & byte) >> (7 - i);
 
             if let (Some(left), Some(right)) = (&node.left, &node.right) {
-                node = if bit == 1 { &*right } else { &*left };
-                if let None = node.left {
+                node = if bit == 1 { right } else { left };
+                if node.left.is_none() {
                     if let Character(character) = node.value {
                         let chars = char::from_u32(character).unwrap();
                         output_string.push(chars);
@@ -210,7 +214,7 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
         }
     }
 
-    output_file.write(output_string.as_bytes())?;
+    output_file.write_all(output_string.as_bytes())?;
 
     println!("Decompression finished!");
     println!("Output file: {}", output_filename);
@@ -219,7 +223,7 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
 }
 
 fn print_help_message() {
-    const DESCRIPTION: &'static str = env!("CARGO_PKG_DESCRIPTION");
+    const DESCRIPTION: &str = env!("CARGO_PKG_DESCRIPTION");
     println!("{}", DESCRIPTION);
     println!();
     println!("USAGE:");
@@ -233,8 +237,8 @@ fn print_help_message() {
 }
 
 fn print_version_message() {
-    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
-    const NAME: &'static str = env!("CARGO_PKG_NAME");
+    const VERSION: &str = env!("CARGO_PKG_VERSION");
+    const NAME: &str = env!("CARGO_PKG_NAME");
     println!("{} {}", NAME, VERSION);
 }
 
@@ -304,10 +308,7 @@ mod tests {
         for i in 0..codes.len() {
             for j in 0..codes.len() {
                 if i != j {
-                    assert!(
-                        !is_prefix(codes[i], codes[j]),
-                        "codes must be prefix-free"
-                    );
+                    assert!(!is_prefix(codes[i], codes[j]), "codes must be prefix-free");
                 }
             }
         }
