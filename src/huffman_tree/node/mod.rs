@@ -5,7 +5,7 @@ use std::fmt;
 
 use NodeType::{Character, Joint};
 
-#[derive(Eq, Serialize, Deserialize)]
+#[derive(Clone, Eq, Serialize, Deserialize)]
 pub struct Node {
     pub value: NodeType,
     pub frequency: u32,
@@ -40,7 +40,10 @@ impl fmt::Display for Node {
 
 impl Ord for Node {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.frequency.cmp(&other.frequency)
+        // Reverse the comparison so `BinaryHeap` (a max-heap that orders by
+        // `Ord`) behaves as a min-heap, popping the two smallest frequencies
+        // first, as Huffman construction requires.
+        other.frequency.cmp(&self.frequency)
     }
 }
 
@@ -56,7 +59,7 @@ impl PartialEq for Node {
     }
 }
 
-#[derive(Eq, PartialEq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
 pub enum NodeType {
     Character(u32),
     Joint,
