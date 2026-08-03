@@ -40,13 +40,16 @@ impl fmt::Display for Node {
 
 impl Ord for Node {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.frequency.cmp(&other.frequency)
+        // Reverse the comparison so `BinaryHeap` (a max-heap that orders by
+        // `Ord`) behaves as a min-heap, popping the two smallest frequencies
+        // first, as Huffman construction requires.
+        other.frequency.cmp(&self.frequency)
     }
 }
 
 impl PartialOrd for Node {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(other.cmp(self))
+        Some(self.cmp(other))
     }
 }
 

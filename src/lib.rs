@@ -337,6 +337,42 @@ mod tests {
     }
 
     #[test]
+    fn tree_is_optimal_higher_freq_has_shorter_or_equal_code() {
+        // Regression test for the BinaryHeap max-heap bug: an optimal Huffman
+        // tree must never assign a longer code to a more frequent symbol.
+        let symbols: [(char, u32); 4] = [('a', 5), ('b', 2), ('c', 1), ('d', 1)];
+
+        let mut freq_map: HashMap<u32, u32> = HashMap::new();
+        for &(ch, freq) in symbols.iter() {
+            freq_map.insert(ch as u32, freq);
+        }
+        let tree = HuffmanTree::new(&freq_map);
+
+        let mut code_table: HashMap<u32, (u64, u8)> = HashMap::new();
+        huffman_tree::fill_code_table(&mut code_table, &tree);
+
+        for &(x, fx) in symbols.iter() {
+            for &(y, fy) in symbols.iter() {
+                let (_, len_x) = code_table[&(x as u32)];
+                let (_, len_y) = code_table[&(y as u32)];
+                if fx >= fy {
+                    assert!(
+                        len_x <= len_y,
+                        "symbol '{}' (freq {}) must not have a longer code than '{}' (freq {}): {} vs {}",
+                        x, fx, y, fy, len_x, len_y
+                    );
+                }
+            }
+        }
+
+        // For this input the optimal code lengths are a:1, b:2, c:3, d:3.
+        assert_eq!(code_table[&('a' as u32)].1, 1);
+        assert_eq!(code_table[&('b' as u32)].1, 2);
+        assert_eq!(code_table[&('c' as u32)].1, 3);
+        assert_eq!(code_table[&('d' as u32)].1, 3);
+    }
+
+    #[test]
     fn single_distinct_character_file_round_trips() {
         // Regression test for the data-loss bug: a file containing a single
         // distinct character used to decompress to an empty file.
