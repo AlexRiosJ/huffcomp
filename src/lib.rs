@@ -374,4 +374,32 @@ mod tests {
     fn decompressed_output_name_falls_back_when_empty() {
         assert_eq!(decompressed_output_name(""), "decompressed.txt");
     }
+
+    #[test]
+    fn single_distinct_character_file_round_trips() {
+        // Regression test for the data-loss bug: a file containing a single
+        // distinct character used to decompress to an empty file.
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("huffcomp_single_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+
+        let input_path = dir.join("single.txt");
+        let original = "aaaaaa";
+        fs::write(&input_path, original).unwrap();
+
+        let input = input_path.to_str().unwrap().to_string();
+        compress(input.clone()).unwrap();
+
+        let huff = format!("{}.huff", input);
+        decompress(huff.clone()).unwrap();
+
+        // Decompression strips the `.huff` extension to recover the original
+        // name. Since `single.txt` still exists, collision handling writes to
+        // `single (1).txt`.
+        let decoded_path = dir.join("single (1).txt");
+        let decoded = fs::read_to_string(&decoded_path).unwrap();
+        assert_eq!(decoded, original);
+
+        fs::remove_dir_all(&dir).ok();
+    }
 }
