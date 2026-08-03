@@ -3,7 +3,7 @@ use std::error::Error;
 use std::fs;
 use std::fs::File;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{char, usize};
 
 mod huffman_tree;
@@ -182,7 +182,7 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
 
     let bytes_encoded = &encoded[(tree_size_value + 16)..];
 
-    let output_filename = format!("{}d.txt", &filename);
+    let output_filename = unique_output_path(decompressed_output_name(&filename));
     let mut output_file = File::create(&output_filename)?;
     let mut output_string = String::from("");
 
@@ -216,6 +216,53 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
     println!("Output file: {}", output_filename);
 
     Ok(())
+}
+
+/// Derives the decompressed output filename from a `.huff` input by stripping
+/// the `.huff` extension, recovering the original name (e.g.
+/// `report.txt.huff` -> `report.txt`). Falls back to a sensible default when the
+/// stripped name would be empty.
+fn decompressed_output_name(filename: &str) -> String {
+    let stripped = Path::new(filename).with_extension("");
+    let name = stripped.to_string_lossy().to_string();
+    if name.is_empty() {
+        String::from("decompressed.txt")
+    } else {
+        name
+    }
+}
+
+/// Returns a path that does not collide with an existing file. If `desired`
+/// already exists, appends ` (1)`, ` (2)`, ... before the extension until a free
+/// name is found.
+fn unique_output_path(desired: String) -> String {
+    if !Path::new(&desired).exists() {
+        return desired;
+    }
+
+    let path = Path::new(&desired);
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let ext = path.extension().map(|s| s.to_string_lossy().to_string());
+    let parent = path.parent();
+
+    for n in 1.. {
+        let candidate_name = match &ext {
+            Some(e) => format!("{} ({}).{}", stem, n, e),
+            None => format!("{} ({})", stem, n),
+        };
+        let candidate = match parent {
+            Some(p) if !p.as_os_str().is_empty() => p.join(&candidate_name),
+            _ => PathBuf::from(&candidate_name),
+        };
+        if !candidate.exists() {
+            return candidate.to_string_lossy().to_string();
+        }
+    }
+
+    unreachable!()
 }
 
 fn print_help_message() {
@@ -311,5 +358,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn decompressed_output_name_strips_huff_extension() {
+        assert_eq!(decompressed_output_name("report.txt.huff"), "report.txt");
+        assert_eq!(decompressed_output_name("archive.huff"), "archive");
+        assert_eq!(
+            decompressed_output_name("dir/data.csv.huff"),
+            "dir/data.csv"
+        );
+    }
+
+    #[test]
+    fn decompressed_output_name_falls_back_when_empty() {
+        assert_eq!(decompressed_output_name(""), "decompressed.txt");
     }
 }
