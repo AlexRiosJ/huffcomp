@@ -83,34 +83,26 @@ pub fn run(config: Config) -> Result<(), String> {
     }
 }
 
-fn compress(filename: String) -> Result<(), Box<dyn Error>> {
-    let contents = fs::read_to_string(&filename)?;
-
+/// Encodes UTF-8 `contents` into the in-memory `.huff` payload without touching
+/// the filesystem. The returned bytes use the same layout `compress` writes to
+/// disk: `[tree_size: u64 BE][tree bytes][total_bits: u64 BE][packed bytes]`.
+///
+/// Returns an error for empty input, matching the file-based path.
+pub fn compress_bytes(contents: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     if contents.is_empty() {
-        let error_message = format!("File must not be empty");
+        let error_message = String::from("File must not be empty");
         return Err(Box::new(InputError(error_message)));
     }
 
     // Generate characters' frequency map with contents.
-    let freq_map = huffman_tree::char_freq(&contents);
+    let freq_map = huffman_tree::char_freq(&contents.to_string());
 
     // Create tree with characters' frequency map.
     let tree = HuffmanTree::new(&freq_map);
-    // tree._print();
 
     // Serialize HuffmanTree struct.
     let tree_bytes: Vec<u8> = bincode::serialize(&tree)?;
     let tree_size = tree_bytes.len().to_be_bytes();
-
-    // Create output file.
-    let output_filename = format!("{}.huff", &filename);
-    let mut output_file = File::create(&output_filename)?;
-
-    println!("Compressing '{}'. . .", filename);
-
-    // Write HuffmanTree byte len and HuffmanTree bytes.
-    output_file.write_all(&tree_size)?;
-    output_file.write_all(&tree_bytes)?;
 
     // Create and fill the code table map.
     let mut code_table: HashMap<u32, (u64, u8)> = HashMap::new();
@@ -125,9 +117,83 @@ fn compress(filename: String) -> Result<(), Box<dyn Error>> {
     }
     let (encoded_bytes, total_bits) = writer.finish();
 
-    // Write encoded bits length, then the packed bytes.
-    output_file.write(&total_bits.to_be_bytes())?;
-    output_file.write(&encoded_bytes)?;
+    let mut payload: Vec<u8> = Vec::with_capacity(16 + tree_bytes.len() + encoded_bytes.len());
+    payload.extend_from_slice(&tree_size);
+    payload.extend_from_slice(&tree_bytes);
+    payload.extend_from_slice(&total_bits.to_be_bytes());
+    payload.extend_from_slice(&encoded_bytes);
+
+    Ok(payload)
+}
+
+/// Decodes an in-memory `.huff` payload (as produced by `compress_bytes`) back
+/// into the original UTF-8 `String`, without touching the filesystem.
+pub fn decompress_bytes(encoded: &[u8]) -> Result<String, Box<dyn Error>> {
+    if encoded.len() < 16 {
+        let error_message = String::from("Invalid or truncated huff payload.\n");
+        return Err(Box::new(InputError(error_message)));
+    }
+
+    let mut tree_size: [u8; 8] = [0; 8];
+    tree_size.copy_from_slice(&encoded[0..8]);
+    let tree_size_value = usize::from_be_bytes(tree_size);
+
+    if encoded.len() < tree_size_value + 16 {
+        let error_message = String::from("Invalid or truncated huff payload.\n");
+        return Err(Box::new(InputError(error_message)));
+    }
+
+    let tree_encoded = &encoded[8..(tree_size_value + 8)];
+    let tree: HuffmanTree = bincode::deserialize(tree_encoded)?;
+    let mut node = tree.get_root();
+
+    let mut bits_to_decode: [u8; 8] = [0; 8];
+    bits_to_decode.copy_from_slice(&encoded[(tree_size_value + 8)..(tree_size_value + 16)]);
+    let bits_to_decode = usize::from_be_bytes(bits_to_decode);
+
+    let bytes_encoded = &encoded[(tree_size_value + 16)..];
+
+    let mut output_string = String::from("");
+
+    let mut bit_counter = 0;
+    for byte in bytes_encoded {
+        for i in 0..8 {
+            let mask = 0x80 >> i;
+            let bit = (mask & byte) >> (7 - i);
+
+            if let (Some(left), Some(right)) = (&node.left, &node.right) {
+                node = if bit == 1 { &*right } else { &*left };
+                if let None = node.left {
+                    if let Character(character) = node.value {
+                        let chars = char::from_u32(character).unwrap();
+                        output_string.push(chars);
+                    }
+                    node = tree.get_root();
+                }
+            }
+
+            bit_counter += 1;
+            if bit_counter == bits_to_decode {
+                break;
+            }
+        }
+    }
+
+    Ok(output_string)
+}
+
+fn compress(filename: String) -> Result<(), Box<dyn Error>> {
+    let contents = fs::read_to_string(&filename)?;
+
+    let payload = compress_bytes(&contents)?;
+
+    // Create output file.
+    let output_filename = format!("{}.huff", &filename);
+    let mut output_file = File::create(&output_filename)?;
+
+    println!("Compressing '{}'. . .", filename);
+
+    output_file.write_all(&payload)?;
 
     println!("Compression finished!");
     println!("Output file: {}", output_filename);
@@ -157,59 +223,16 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
     let encoded = fs::read(&filename)?;
 
     if encoded.len() == 0 {
-        let error_message = format!("File must not be empty");
+        let error_message = String::from("File must not be empty");
         return Err(Box::new(InputError(error_message)));
     }
 
-    let mut tree_size: [u8; 8] = [0; 8];
-
-    for i in 0..8 {
-        tree_size[i] = encoded[i];
-    }
-
-    let tree_size_value = usize::from_be_bytes(tree_size);
-    let tree_encoded = &encoded[8..(tree_size_value + 8)];
-    let tree: HuffmanTree = bincode::deserialize(tree_encoded)?;
-    let mut node = tree.get_root();
-
     println!("Decompressing '{}'. . .", filename);
 
-    let mut bits_to_decode: [u8; 8] = [0; 8];
-    for i in 0..8 {
-        bits_to_decode[i] = encoded[i + (tree_size_value + 8)];
-    }
-    let bits_to_decode = usize::from_be_bytes(bits_to_decode);
-
-    let bytes_encoded = &encoded[(tree_size_value + 16)..];
+    let output_string = decompress_bytes(&encoded)?;
 
     let output_filename = format!("{}d.txt", &filename);
     let mut output_file = File::create(&output_filename)?;
-    let mut output_string = String::from("");
-
-    let mut bit_counter = 0;
-    for byte in bytes_encoded {
-        for i in 0..8 {
-            let mask = 0x80 >> i;
-            let bit = (mask & byte) >> (7 - i);
-
-            if let (Some(left), Some(right)) = (&node.left, &node.right) {
-                node = if bit == 1 { &*right } else { &*left };
-                if let None = node.left {
-                    if let Character(character) = node.value {
-                        let chars = char::from_u32(character).unwrap();
-                        output_string.push(chars);
-                    }
-                    node = tree.get_root();
-                }
-            }
-
-            bit_counter += 1;
-            if bit_counter == bits_to_decode {
-                break;
-            }
-        }
-    }
-
     output_file.write(output_string.as_bytes())?;
 
     println!("Decompression finished!");
