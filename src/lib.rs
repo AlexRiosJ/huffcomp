@@ -109,7 +109,7 @@ fn compress(filename: String) -> Result<(), Box<dyn Error>> {
     let tree_size = tree_bytes.len().to_be_bytes();
 
     // Create output file.
-    let output_filename = format!("{}.huff", &filename);
+    let output_filename = format!("{}.huff", filename);
     let mut output_file = File::create(&output_filename)?;
 
     println!("Compressing '{}'. . .", filename);
@@ -186,7 +186,7 @@ fn decompress(filename: String) -> Result<(), Box<dyn Error>> {
 
     let bytes_encoded = &encoded[(tree_size_value + 16)..];
 
-    let output_filename = format!("{}d.txt", &filename);
+    let output_filename = format!("{}d.txt", filename);
     let mut output_file = File::create(&output_filename)?;
     let mut output_string = String::from("");
 
@@ -300,7 +300,7 @@ mod tests {
         huffman_tree::fill_code_table(&mut code_table, &tree);
 
         assert_eq!(code_table.len(), 4);
-        for (_, &(_, len)) in code_table.iter() {
+        for &(_, len) in code_table.values() {
             assert!(len > 0, "multi-symbol codes must be non-empty");
         }
 
