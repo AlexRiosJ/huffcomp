@@ -30,7 +30,7 @@ impl Config {
                 None => return Err(given_filename_err_msg),
             };
         } else {
-            let error_message = format!("\nExpected:\n\thuffcomp [OPTION] [FILENAME]\n\nFound:\n\t{} arguments were given.\n\nSee 'huffman --help' for more information.\n", args.len());
+            let error_message = format!("\nExpected:\n\thuffcomp [OPTION] [FILENAME]\n\nFound:\n\t{} arguments were given.\n\nSee 'huffcomp --help' for more information.\n", args.len());
             return Err(error_message);
         }
 
