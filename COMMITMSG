@@ -1,0 +1,7 @@
+fix: Cleanup: `fill_code_table` unwraps a real error, `HuffmanTree::new` ca
+
+- src\huffman_tree\mod.rs
+
+Fixes #32
+
+Signed-off-by: Vedant Madane <6527493+VedantMadane@users.noreply.github.com>

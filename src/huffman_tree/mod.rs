@@ -79,7 +79,7 @@ impl HuffmanTree {
 }
 
 pub fn fill_code_table(code_table: &mut HashMap<u32, (u64, u8)>, tree: &HuffmanTree) {
-    fill_code_table_recursive(code_table, tree.get_root(), 0, 0).unwrap();
+    fill_code_table_recursive(code_table, tree.get_root(), 0, 0).expect("fill_code_table failed");
 }
 
 fn fill_code_table_recursive(
